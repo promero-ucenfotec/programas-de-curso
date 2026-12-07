@@ -18,3 +18,6 @@ try{ const ct=document.querySelector('.course-tools'); if(ct&&window.ResizeObser
 // Asistente de configuración: Escape o clic fuera lo cierran (el avance queda guardado)
 document.getElementById('modal-wizard').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeSetupWizard(); });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape' && document.getElementById('modal-wizard').classList.contains('active')) closeSetupWizard(); });
+
+// Editor de hojas del Archivo Maestro: Escape lo cierra (avisa si hay cambios sin guardar)
+document.addEventListener('keydown',e=>{ if(e.key==='Escape' && document.getElementById('modal-hoja').classList.contains('active')) closeSheetEditor(); });

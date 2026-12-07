@@ -63,6 +63,7 @@ const AGENTS=[
   {k:'carreras', n:'Registrador', role:'Lleva los datos de cada curso', desk:[7,4,2], col:'#3fa66f', look:{skin:'#c98c62',hair:'#4a2f22',hs:0,shirt:'#3fa66f',pants:'#34466b'}},
   {k:'disenador', n:'Diseñador', role:'Dibuja la malla curricular en draw.io', desk:[2,7,3], col:'#3a3a46', look:{skin:'#e7b896',hair:'#d9d2c3',hs:3,shirt:'#2b2b33',pants:'#6a5a48'}},
   {k:'biblio', n:'Bibliotecaria', role:'Bibliografía de los cursos', desk:[2,3,3], col:'#e86a92', look:{skin:'#76503a',hair:'#161616',hs:2,shirt:'#e86a92',pants:'#2f3542'}},
+  {k:'archivo', n:'Archivista', role:'Arma y mantiene el Archivo Maestro', desk:[10,10,2], col:'#1f6f8b', look:{skin:'#e7b896',hair:'#4a2f22',hs:1,shirt:'#1f6f8b',pants:'#3f3f46'}},
 ];
 let SLOTS=[];
 let people=[];
@@ -136,6 +137,10 @@ function needOf(k){
     const c=F.find(f=>f.stage==='comentado'); if(c) return {alert:true, visit:true, say:`${c.code} está listo para corregir`, sig:'c:'+c.id};
     const r=F.find(f=>f.stage==='corregido'); if(r) return {alert:true, say:`${r.code} espera tu revisión en Drive`, sig:'r:'+r.id};
     const l=F.find(f=>f.stage==='enviado'&&!f.learned); if(l) return {idea:true, say:'¿Le pedimos a Claude lo aprendido?'};
+    return {};
+  }
+  if(k==='archivo'){
+    if(maSt&&maSt.pid===P()?.id&&maSt.sheets.some(x=>!x.exists)) return {alert:true, say:'Faltan hojas en el Archivo Maestro', sig:'ma:'+maSt.sheets.filter(x=>!x.exists).length};
     return {};
   }
   if(k==='carreras'){
@@ -442,7 +447,7 @@ function head(k,title,sub,say){ const ag=AGENTS.find(x=>x.k===k); if(ag) title=a
 function setHTML(el,html){ if(el&&el._h!==html){ el.innerHTML=html; el._h=html; } }
 function renderPanel(soft){
   const k=panelKey; if(!k) return;
-  const f={personajes:panelPersonajes,decorar:panelDecorar,rocola:panelRocola,carreras:panelCarreras,disenador:panelDisenador,peche:panelPeche,cartero:panelCartero,corrector:panelCorrector,programa:()=>panelNuevo('programa'),ficha:()=>panelNuevo('ficha'),recepcion:panelRecepcion,biblio:panelBiblio,ajustes:panelAjustes,tomo:panelTomo}[k];
+  const f={archivo:panelArchivo,personajes:panelPersonajes,decorar:panelDecorar,rocola:panelRocola,carreras:panelCarreras,disenador:panelDisenador,peche:panelPeche,cartero:panelCartero,corrector:panelCorrector,programa:()=>panelNuevo('programa'),ficha:()=>panelNuevo('ficha'),recepcion:panelRecepcion,biblio:panelBiblio,ajustes:panelAjustes,tomo:panelTomo}[k];
   if(!f) return; const keepScroll=panel.scrollTop; const vals={}; panel.querySelectorAll('input[id],textarea[id],select[id]').forEach(el=>{ if(el.type==='file') return; vals[el.id]=el.type==='checkbox'?el.checked:el.value; }); const act=document.activeElement&&panel.contains(document.activeElement)?document.activeElement.id:'';
   const html=f(); if(soft&&html===panel._h) return; panel.innerHTML=html; panel._h=html; Object.entries(vals).forEach(([id,v])=>{ const el=document.getElementById(id); if(!el||!panel.contains(el)) return; if(el.type==='checkbox') el.checked=v; else el.value=v; if(el.dataset.pick) filterPick(el.dataset.pick,el.value); });
   if(act){ const el=document.getElementById(act); if(el) el.focus(); } panel.scrollTop=keepScroll; paintAvatars(); paintDecorPreviews(); wireDrops();
@@ -661,7 +666,7 @@ function panelCorrector(){
   const say=act.length?`Tengo ${act.length===1?'un documento':act.length+' documentos'} con comentarios del revisor. Te guío paso a paso.`:sent.some(f=>!f.learned)?'Ya respondimos al revisor. Si querés, le pedimos a Claude que resuma lo aprendido para mejorar las skills.':'Sin correcciones pendientes. Cuando el Cartero suba un documento con comentarios, te aviso.';
   const card=f=>{ const c=courseBy(f.code); const st=['comentado','corregido','enviado'].indexOf(f.stage); const B=k=>busy[k+':'+f.id];
     const dn=[!!f.copied||st>=1, st>=1, st>=1&&!!f.opened, st>=2]; const now=dn.indexOf(false);
-    const li=(i,lbl,sm,btns)=>`<li class="${dn[i]?'done':now===i?'now':''}"><span class="n">${i+1}</span><div class="lbl">${lbl}${sm?`<small>${sm}</small>`:''}${btns?`<div class="of-row">${btns}</div>`:''}</div></li>`;
+    const li=(i,lbl,sm,btns)=>`<li class="${dn[i]?'done':now===i?'now':''}">${stepBtn('fix',f.id,i)}<div class="lbl">${stepLbl('fix',f.id,i,lbl)}${sm?`<small>${sm}</small>`:''}${btns?`<div class="of-row">${btns}</div>`:''}</div></li>`;
     return `<div class="of-item"><div class="t"><span class="of-tag rev">${esc(f.next)}</span><span class="of-tag">${f.kind==='ficha'?'Ficha':'Programa'}</span> ${esc(f.code)} ${esc(cName(c))}</div><div class="m">📄 ${esc(f.fileName||'')}</div>
       <ol class="of-steps">
         ${li(0,'Corregir con Claude','Copio las instrucciones, abro Claude y descargo el documento con los comentarios para que lo adjuntés.',`<button class="of-btn pri sm" onclick="Office.fixCopy('${f.id}')">Copiar instrucciones y abrir Claude</button><button class="of-btn sm" ${B('dl')?'disabled':''} onclick="Office.fixDownload('${f.id}')">Solo descargar</button>`)}
@@ -729,7 +734,7 @@ function panelNuevo(kind){
   if(isP){ try{ const miss=fichaMissing(s); if(miss.length) warn=`La ficha todavía no tiene: ${esc(miss.join(', '))}. Claude trabajará con lo que haya.`; }catch(e){} }
   else if(!s._esbozo) warn='Este curso todavía no tiene el esbozo del experto. Pasá primero por la Recepcionista para subir el XLSX.';
   const dn=[!!j.copied||st>=1, st>=1, st>=1&&!!j.opened, st>=2]; const now=dn.indexOf(false);
-  const li=(i,lbl,sm,body)=>`<li class="${dn[i]?'done':now===i?'now':''}"><span class="n">${i+1}</span><div class="lbl">${lbl}${sm?`<small>${sm}</small>`:''}${body?`<div>${body}</div>`:''}</div></li>`;
+  const li=(i,lbl,sm,body)=>`<li class="${dn[i]?'done':now===i?'now':''}">${stepBtn(kind,'',i)}<div class="lbl">${stepLbl(kind,'',i,lbl)}${sm?`<small>${sm}</small>`:''}${body?`<div>${body}</div>`:''}</div></li>`;
   return head(kind,who,isP?'Programa nuevo':'Ficha nueva', j.stage==='subido'?`${esc(j.code)} ya está en Drive. Revisalo en Google Docs y avisame cuando esté listo para enviarlo.`:j.stage==='enviado'?'Listo. El correo para el revisor quedó en tus borradores de Gmail.':`Trabajemos ${isP?'el programa':'la ficha'} de ${esc(j.code)}.`)
     + `<div class="of-item"><div class="t">${esc(j.code)} ${esc(cName(c))}</div><div class="m">${c?chips(c):''}</div>${warn?`<div class="of-warn">${warn}${!isP&&!s._esbozo?` <a href="#" onclick="Office.openPanel('recepcion');return false">Ir a la Recepcionista</a>`:''}</div>`:''}
       <ol class="of-steps">
@@ -1202,6 +1207,104 @@ function todoList(){
   return L;
 }
 let classicPick='';
+/* ---------- Pasos: se puede ir a cualquiera (adelantar, omitir o volver) ---------- */
+const stepBtn=(sc,id,i)=>`<button class="n of-go" onclick="Office.stepGo('${sc}','${id}',${i})" title="Ir al paso ${i+1}" aria-label="Ir al paso ${i+1}">${i+1}</button>`;
+const stepLbl=(sc,id,i,lbl)=>`<span class="of-go-l" role="button" tabindex="0" onclick="Office.stepGo('${sc}','${id}',${i})" onkeydown="if(event.key==='Enter')Office.stepGo('${sc}','${id}',${i})" title="Ir a este paso">${lbl}</span>`;
+function stepGo(scope,id,i){
+  if(scope==='fix'){ const F=flows(); const f=F.find(x=>x.id===id); if(!f) return;
+    f.stage=i<=1?'comentado':'corregido'; f.copied=i>=1; f.opened=i>=3; if(i>=3) f.openedAt=f.openedAt||Date.now(); if(i>=2) f.fixedAt=f.fixedAt||Date.now();
+    saveFlows(F); refresh(); return; }
+  const kind=scope; const J=jobs(); const j=J[kind]; if(!j) return;
+  const apply=x=>{ x.stage=i<=1?'prompt':'subido'; x.copied=i>=1; x.opened=i>=3; if(i>=3) x.openedAt=x.openedAt||Date.now(); x.t=x.t||Date.now(); };
+  if(i>=2&&!j.fileId){ run('step:'+kind, async()=>{
+      if(needGoogle(null)) return; if(!ensureDrive(()=>stepGo(scope,id,i))) return;
+      setCourse(j.code); const fo=folderOf(kind); if(!fo) throw new Error(`El proyecto no tiene la carpeta de ${kind==='ficha'?'fichas':'programas'} en Drive`);
+      const f=await driveFindCourseFile(fo,kind); if(!f) throw new Error(`Todavía no hay ${kind==='ficha'?'una ficha':'un programa'} de ${j.code} en Drive. Hacé primero el paso 2.`);
+      const J2=jobs(); J2[kind].fileId=f.id; J2[kind].link=f.webViewLink||''; apply(J2[kind]); saveJobs(J2); });
+    return; }
+  apply(j); saveJobs(J); refresh();
+}
+
+/* ---------- Peche: sincronizar en dos sentidos ---------- */
+let sy={dir:'docs', kind:'programa', off:{}, st:{}, open:false};
+function syncOpt(k,v){ sy[k]=v; sy.st={}; refresh(); }
+function syncToggle(code,on){ if(on) delete sy.off[code]; else sy.off[code]=true; refresh(); }
+function syncAll(on){ sy.off={}; if(!on) (allCourses||[]).forEach(c=>sy.off[c['Código']]=true); refresh(); }
+function syncRun(){ const codes=(allCourses||[]).map(c=>c['Código']).filter(c=>!sy.off[c]); if(!codes.length){ toast('Marcá al menos un curso','error'); return; }
+  const toDocs=sy.dir==='maestro', kind=sy.kind, lbl=kind==='ficha'?'fichas':'programas';
+  if(toDocs&&!confirm(`Voy a rehacer ${codes.length===1?'el documento':'los '+codes.length+' documentos'} de Drive con lo que tiene el Maestro. Si corregiste algo en Google Docs que no está en el Maestro, se reemplaza (Drive guarda la versión anterior). ¿Seguimos?`)) return;
+  run('sync2', async()=>{
+    if(needGoogle(()=>syncRun())) return; if(!ensureDrive(()=>syncRun())) return;
+    const folder=folderOf(kind); if(!folder) throw new Error(`El proyecto no tiene la carpeta de ${lbl} en Drive`);
+    const sid=extractSheetId(P().url); let M=null; if(toDocs) M=await readMaestro(sid);
+    sy.st={}; codes.forEach(c=>sy.st[c]={s:'wait'}); refresh(); let ok=0;
+    for(const code of codes){ sy.st[code]={s:'busy'}; refresh();
+      try{ setCourse(code);
+        if(!toDocs){ const f=await driveFindCourseFile(folder,kind); if(!f){ sy.st[code]={s:'skip',m:'Sin documento en Drive'}; continue; }
+          const {blob}=await freshDoc(f.id,0,code); const n=await syncFromBlob(blob); sy.st[code]={s:'ok',m:`${n} secci${n===1?'ón':'ones'} al Maestro`}; ok++; }
+        else { const row=M.rows.find(r=>normCode(r[M.codeIdx])===normCode(code)); if(!row){ sy.st[code]={s:'skip',m:'No está en el Maestro'}; continue; }
+          const fromM=maestroRowToSaved(M.headers,row); const loc=maestroData[sid]=maestroData[sid]||{}; const s2=loc[code]=loc[code]||{};
+          Object.entries(fromM).forEach(([k,v])=>{ if(String(v??'').trim()) s2[k]=v; }); localStorage.setItem('dcd_maestro',JSON.stringify(maestroData));
+          if(kind==='programa'&&!hasProgramSection(currentSaved())){ sy.st[code]={s:'skip',m:'El Maestro no tiene el programa de este curso'}; continue; }
+          await uploadKind(kind); sy.st[code]={s:'ok',m:'Documento de Drive actualizado'}; ok++; }
+      }catch(e){ if(e.status===401||e.scope) throw e; sy.st[code]={s:'err',m:e.message}; }
+      refresh(); }
+    try{ autoBackup(); }catch(e){}
+    toast(`✓ ${ok} de ${codes.length} ${lbl} sincronizad${kind==='ficha'?'a':'o'}s`, ok?'success':'');
+    const pe=personByK('peche'); if(pe&&ok){ pe.bub='ok'; pe.bubT=2; }
+  }, ()=>syncRun());
+}
+function syncSection(){
+  const B=busy.sync2, L=allCourses||[]; const n=L.filter(c=>!sy.off[c['Código']]).length; const ico={ok:'✓',err:'⚠',busy:'⟳',skip:'–',wait:'…'};
+  if(!sy.open) return `<div class="of-sec"><h4>Sincronizar programas y Maestro</h4><div class="of-note" style="margin-top:0">Llevá los cambios de los documentos de Drive al Maestro, o al revés.</div><div class="of-row"><button class="of-btn sm" onclick="Office.syncOpt('open',true)">Elegir qué sincronizar</button></div></div>`;
+  return `<div class="of-sec"><h4>Sincronizar programas y Maestro</h4>
+    <div class="of-row" style="margin-top:0"><button class="of-btn sm ${sy.dir==='docs'?'ink':''}" aria-pressed="${sy.dir==='docs'}" onclick="Office.syncOpt('dir','docs')">Drive → Maestro</button><button class="of-btn sm ${sy.dir==='maestro'?'ink':''}" aria-pressed="${sy.dir==='maestro'}" onclick="Office.syncOpt('dir','maestro')">Maestro → Drive</button></div>
+    <div class="of-note">${sy.dir==='docs'?'Leo el documento de cada curso en Drive y llevo su contenido al Maestro.':'Rehago el documento de cada curso en Drive con lo que tiene el Maestro. Drive guarda la versión anterior.'}</div>
+    <div class="of-row"><button class="of-btn sm ${sy.kind==='programa'?'ink':''}" aria-pressed="${sy.kind==='programa'}" onclick="Office.syncOpt('kind','programa')">Programas</button><button class="of-btn sm ${sy.kind==='ficha'?'ink':''}" aria-pressed="${sy.kind==='ficha'}" onclick="Office.syncOpt('kind','ficha')">Fichas</button></div>
+    <div class="of-row" style="justify-content:space-between;align-items:center"><span class="of-lb" style="margin:0">Cursos (${n} de ${L.length})</span><span><a href="#" onclick="Office.syncAll(true);return false">Todos</a> · <a href="#" onclick="Office.syncAll(false);return false">Ninguno</a></span></div>
+    <div style="max-height:240px;overflow:auto;border:1px solid var(--o-line);border-radius:10px;padding:4px 8px;margin-top:4px">${L.map(c=>{ const code=c['Código'], st=sy.st[code];
+      return `<label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;padding:5px 0;border-bottom:1px solid rgba(0,0,0,.05)"><input type="checkbox" ${sy.off[code]?'':'checked'} ${B?'disabled':''} onchange="Office.syncToggle('${attr(code)}',this.checked)" style="margin-top:2px"><span style="flex:1;min-width:0"><strong>${esc(code)}</strong> ${esc(cName(c))}${st?`<span style="display:block;color:${st.s==='err'?'#b3412a':'var(--o-muted)'}">${ico[st.s]} ${esc(st.m||(st.s==='busy'?'Trabajando…':'En cola'))}</span>`:''}</span></label>`; }).join('')}</div>
+    <div class="of-row"><button class="of-btn pri" ${B||!n?'disabled':''} onclick="Office.syncRun()">${B?'Sincronizando…':`Sincronizar ${n} curso${n===1?'':'s'}`}</button><button class="of-btn sm" ${B?'disabled':''} onclick="Office.syncOpt('open',false)">Cerrar</button></div></div>`;
+}
+
+/* ---------- Archivista: el Archivo Maestro ---------- */
+let maSt=null, maMsg='', maTried='';
+function archLoad(){ run('maload', async()=>{ if(needGoogle(()=>archLoad())) return; const sid=extractSheetId(P().url); if(!sid) throw new Error('El proyecto no tiene libro de Google Sheets'); maSt=await maStatus(sid); maSt.pid=P().id; }); }
+function archCreate(only){ run('macreate', async()=>{
+  if(needGoogle(()=>archCreate(only))) return; const sid=extractSheetId(P().url);
+  const made=await maCreateMissing(sid, m=>{ maMsg=m; refresh(); }, only?[only]:null); maMsg='';
+  toast(made.length?`✓ Creé ${made.length===1?'la hoja «'+made[0]+'»':made.length+' hojas'} con sus fórmulas y en blanco`:'No faltaba ninguna hoja', made.length?'success':'');
+  maSt=await maStatus(sid); maSt.pid=P().id;
+  if(made.includes('Base')||made.includes('Maestro')){ try{ await loadCourses(); }catch(e){} }
+  const a=personByK('archivo'); if(a&&made.length){ a.bub='ok'; a.bubT=2; }
+}); }
+function archTemplate(){ const v=document.getElementById('of-matpl')?.value||''; maSetTemplate(v); maSt=null; maTried=''; toast(v.trim()?'✓ Plantilla guardada':'✓ Volví a la plantilla de MISOFT','success'); refresh(); }
+function panelArchivo(){
+  const p=P(); const sid=extractSheetId(p?.url||''); const B=busy.maload, C=busy.macreate;
+  if(maSt&&maSt.pid!==p?.id){ maSt=null; maTried=''; }
+  if(sid&&gAccessToken&&!maSt&&!B&&maTried!==p.id){ maTried=p.id; setTimeout(archLoad,0); }
+  const miss=maSt?maSt.sheets.filter(x=>!x.exists):[];
+  const say=!sid?'Este proyecto todavía no tiene libro de Google Sheets. Configuralo con el asistente y vuelvo.'
+    :!gAccessToken?'Conectá Google y reviso el Archivo Maestro.'
+    :!maSt?'Estoy revisando las hojas del Archivo Maestro…'
+    :miss.length?`Faltan ${miss.length===1?'una hoja':miss.length+' hojas'} de la plantilla. Las creo con sus fórmulas y en blanco.`:'El Archivo Maestro tiene todas las hojas de la plantilla. Elegí una para editarla.';
+  let h=head('archivo','Archivista','Archivo Maestro',say);
+  if(!sid) return h+`<div class="of-row"><button class="of-btn pri" onclick="Office.closePanel();openSetupWizard(currentProject.id)">Configurar el proyecto</button></div>`;
+  h+=`<div class="of-item"><div class="t">${esc(maSt?.title||p.name||'Libro del proyecto')}</div><div class="m"><a href="https://docs.google.com/spreadsheets/d/${attr(sid)}/edit" target="_blank" rel="noopener">Abrir en Google Sheets</a>${maSt?.tplTitle?` · Plantilla: ${esc(maSt.tplTitle)}`:''}</div></div>`;
+  if(C) h+=`<div class="of-note">⟳ ${esc(maMsg||'Trabajando…')}</div>`;
+  if(maSt){
+    if(miss.length) h+=`<div class="of-row"><button class="of-btn pri" ${C?'disabled':''} onclick="Office.archCreate()">${C?'Creando…':`Crear ${miss.length===1?'la hoja que falta':'las '+miss.length+' hojas que faltan'}`}</button></div>`;
+    h+=`<div class="of-sec"><h4>Hojas</h4>${maSt.sheets.map(x=>{
+      const note=!x.exists?'Falta':x.err?esc(x.err):x.missing.length?`Le faltan columnas de la plantilla: ${esc(x.missing.join(', '))}`:x.order?'Tiene las columnas de la plantilla en otro orden: las fórmulas de otras hojas pueden leer mal':'';
+      return `<div class="of-item" style="display:flex;gap:10px;align-items:center"><span style="font-weight:800;color:${!x.exists?'#b3412a':note?'#b7791f':'var(--o-good)'}" aria-hidden="true">${!x.exists?'✕':note?'!':'✓'}</span><span style="flex:1;min-width:0"><span class="t" style="display:block">${esc(x.title)}</span>${note?`<span class="m">${note}</span>`:''}</span>${x.exists?`<button class="of-btn sm" onclick="openSheetEditor('${attr(x.title).replace(/'/g,"\\'")}')">Editar</button>`:`<button class="of-btn sm pri" ${C?'disabled':''} onclick="Office.archCreate('${attr(x.title).replace(/'/g,"\\'")}')">Crear</button>`}</div>`; }).join('')}</div>`;
+    if(maSt.extra.length) h+=`<div class="of-sec"><h4>Otras hojas del libro</h4>${maSt.extra.map(t=>`<div class="of-item" style="display:flex;gap:10px;align-items:center"><span class="t" style="flex:1">${esc(t)}</span><button class="of-btn sm" onclick="openSheetEditor('${attr(t).replace(/'/g,"\\'")}')">Editar</button></div>`).join('')}</div>`;
+    h+=`<div class="of-row"><button class="of-btn sm" ${B?'disabled':''} onclick="Office.archLoad()">${B?'Revisando…':'Revisar de nuevo'}</button></div>`;
+  } else if(gAccessToken) h+=`<div class="of-row"><button class="of-btn sm" ${B?'disabled':''} onclick="Office.archLoad()">${B?'Revisando…':'Revisar las hojas'}</button></div>`;
+  h+=`<div class="of-sec"><h4>Plantilla</h4><div class="of-note" style="margin-top:0">Las hojas nuevas se copian de este libro. Por defecto es el Archivo Maestro de MISOFT.</div>
+    <label class="of-lb" for="of-matpl">Enlace de otra plantilla</label><input class="of-in" id="of-matpl" placeholder="Dejalo vacío para usar la de MISOFT" value="${attr(maTemplateId()===MA_TEMPLATE_DEFAULT?'':'https://docs.google.com/spreadsheets/d/'+maTemplateId()+'/edit')}">
+    <div class="of-row"><button class="of-btn sm" onclick="Office.archTemplate()">Guardar plantilla</button></div></div>`;
+  return h;
+}
 /* ---------- Peche: subir programas o fichas corregidos (.docx) ---------- */
 let upl={items:[], maestro:true, drive:true};
 // Reconoce el curso por el código escrito en el Word y, si no lo trae, por el nombre del archivo
@@ -1266,6 +1369,7 @@ function panelPeche(){
   return head('peche','Peche','Tu escritorio', L.length?'Esto es lo que tenés pendiente:':'Todo al día. Los agentes te avisan cuando haya algo.')
     + (L.length?`<div>${L.map(([k,t])=>`<div class="of-item" style="cursor:pointer" onclick="Office.openPanel('${k}')"><div class="t">${esc(t)}</div><div class="m">${esc(AGENTS.find(a=>a.k===k)?.n||'')} →</div></div>`).join('')}</div>`:'')
     + subirSection()
+    + syncSection()
     + `<div class="of-sec"><h4>Otras herramientas</h4><div class="of-row"><button class="of-btn sm" onclick="document.getElementById('bulk-file-input').click()">Importar varias fichas (.docx)</button><button class="of-btn sm" onclick="Office.openPanel('tomo')">Tomo II</button><button class="of-btn sm" onclick="Office.doSync()">Sincronizar Maestro</button></div></div>`
     + `<div class="of-sec"><h4>Abrir un curso en la vista clásica</h4><div class="of-note" style="margin-top:0">Para descargar el Word, ver el cronograma o cualquier otra opción de la vista de siempre.</div>${picker('cl', code=>{ const c=courseBy(code); if(c){ closePanel(); showCourseWork(c); } })}</div>`;
 }
@@ -1653,7 +1757,7 @@ FRAME.pac=(dt)=>{ const S=G.s, c=G.c, p=S.pac;
 })();
 
 return {enter,leave,classic,openAgent,openPanel,closePanel,paintHud,refresh,filterPick,pick,showAllPick,checkMail,requestMail,processMail,processAll,setMailCourse,setMailKind,dismissMail,
-  fixCopy,fixDownload,fixUpload,fixReview,fixDone,learnCopy,flowArchive,nuevoPrompt,nuevoImport,nuevoFile,nuevoOpen,nuevoMail,nuevoReset,subirPick,subirSet,subirOpt,subirClear,subirRun,biblioPick,biblioSave,biblioCheck,biblioFile,biblioToggle,biblioMode,biblioReset,biblioCopyPrompt,biblioExport,biblioImport,careerSet,careerAll,renPick,renApply,verSet,charOpen,charPick,charLook,charName,charRandom,charReset,dzSet,dzDownload,dzCopy,dzBig,ajustesSave,doSync,gameOpen,gameClose,gameStart,gameMode,gameMenu,gamePause,editStart,editEnd,editPick,editCancel,editRotate,editMove,editColor,editDelete,editReset,editToggle:()=>{ if(edit) editEnd(); else editStart(); },reloadLayout:()=>{ if(running&&!edit){ buildScene(); } else scenePid=null; },openRocola:()=>{ jbBox(); openPanel('rocola'); },jbPlay,jbToggle,jbStop,jbShow,jbVol,jbAdd,jbPlayInput,jbDel,jbPlayIdx,
+  fixCopy,fixDownload,fixUpload,fixReview,fixDone,learnCopy,flowArchive,nuevoPrompt,nuevoImport,nuevoFile,nuevoOpen,nuevoMail,nuevoReset,subirPick,subirSet,subirOpt,subirClear,subirRun,stepGo,syncOpt,syncToggle,syncAll,syncRun,archLoad,archCreate,archTemplate,biblioPick,biblioSave,biblioCheck,biblioFile,biblioToggle,biblioMode,biblioReset,biblioCopyPrompt,biblioExport,biblioImport,careerSet,careerAll,renPick,renApply,verSet,charOpen,charPick,charLook,charName,charRandom,charReset,dzSet,dzDownload,dzCopy,dzBig,ajustesSave,doSync,gameOpen,gameClose,gameStart,gameMode,gameMenu,gamePause,editStart,editEnd,editPick,editCancel,editRotate,editMove,editColor,editDelete,editReset,editToggle:()=>{ if(edit) editEnd(); else editStart(); },reloadLayout:()=>{ if(running&&!edit){ buildScene(); } else scenePid=null; },openRocola:()=>{ jbBox(); openPanel('rocola'); },jbPlay,jbToggle,jbStop,jbShow,jbVol,jbAdd,jbPlayInput,jbDel,jbPlayIdx,
   _t:{tileScreen:(x,y)=>{ const [sx,sy]=iso(x+.5,y+.5,0); const r=cv.getBoundingClientRect(); return [r.left+cam.x+sx*cam.z, r.top+cam.y+sy*cam.z]; }, objsAt:(x,y)=>objs.filter(o=>o.x===x&&o.y===y).map(o=>o.t+':'+o.c), parseMail,stripQuoted,findCourseIn,needOf,people:()=>people,inbox,flows,jobs}};
 })();
 // Los flujos de la oficina reciben los campos que antes iban al panel de revisión

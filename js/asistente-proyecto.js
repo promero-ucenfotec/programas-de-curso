@@ -6,7 +6,8 @@
    crear o arreglar lo que falte.
 ══════════════════════════════════════════════════════ */
 // Columnas que la app lee de la hoja Base (las dos primeras son indispensables)
-const BASE_HEADERS=['Código','Curso','Créditos','Horas Docencia','Horas teoría','Horas laboratorio','Horas práctica','Horas Independiente','Total de horas','Periodo','Requisitos','Correquisitos','Carrera','Estado'];
+// Mismo orden que la hoja Base de la plantilla del Archivo Maestro: las fórmulas de otras hojas leen estas columnas por posición
+const BASE_HEADERS=['Cuatrimestre','Código','Nombre','Créditos','Horas Clase','Requisitos','Carrera','Horas teoría','Horas laboratorio','Horas práctica','Horas Independiente','Total de horas','Estado'];
 const WZ_STEPS=[
   {k:'google', n:'Google'},
   {k:'carrera', n:'Carrera'},
@@ -53,15 +54,29 @@ function wzAfterAuth(){ if(WZ) wzRender(); }
 /* ---------- Libro de Google Sheets ---------- */
 async function wzCreateSheet(){
   if(!gAccessToken){ googleSignIn(()=>wzCreateSheet()); return; }
-  WZ.busy='sheet'; wzRender();
+  WZ.busy='sheet'; WZ.sheetStep=''; wzRender();
+  const title=`${WZ.d.name.trim()||'Proyecto'} · Archivo Maestro`;
   try{
-    const row=hs=>[{values:hs.map(h=>({userEnteredValue:{stringValue:h}, userEnteredFormat:{textFormat:{bold:true}, backgroundColor:{red:.93,green:.95,blue:.99}}}))}];
-    const sheet=(title,hs)=>({properties:{title, gridProperties:{frozenRowCount:1, columnCount:Math.max(26,hs.length)}}, data:[{startRow:0,startColumn:0,rowData:row(hs)}]});
-    const out=await sheetsReq('', 'POST', {properties:{title:`${WZ.d.name.trim()||'Proyecto'} · Programas de curso`}, sheets:[sheet('Base',BASE_HEADERS), sheet('Maestro',MAESTRO_HEADERS)]});
+    let out, full=false;
+    // Primero intento copiar todas las hojas de la plantilla del Archivo Maestro, con sus fórmulas y en blanco
+    try{
+      out=await sheetsReq('', 'POST', {properties:{title}, sheets:[{properties:{title:'_temporal'}}]});
+      const tmp=(await sheetsReq(`/${out.spreadsheetId}?fields=sheets.properties(sheetId,title)`)).sheets[0].properties.sheetId;
+      const prev=currentProject; currentProject=Object.assign({},WZ.d);
+      try{ await maCreateMissing(out.spreadsheetId, m=>{ WZ.sheetStep=m; wzRender(); }); } finally { currentProject=prev; }
+      await sheetsReq(`/${out.spreadsheetId}:batchUpdate`,'POST',{requests:[{deleteSheet:{sheetId:tmp}}]});
+      full=true;
+    }catch(e){
+      console.warn('Plantilla del Archivo Maestro:',e);
+      if(out&&out.spreadsheetId){ try{ await driveFetch(`https://www.googleapis.com/drive/v3/files/${out.spreadsheetId}?supportsAllDrives=true`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true})}); }catch(_){} }
+      const row=hs=>[{values:hs.map(h=>({userEnteredValue:{stringValue:h}, userEnteredFormat:{textFormat:{bold:true}, backgroundColor:{red:.93,green:.95,blue:.99}}}))}];
+      const sheet=(t,hs)=>({properties:{title:t, gridProperties:{frozenRowCount:1, columnCount:Math.max(26,hs.length)}}, data:[{startRow:0,startColumn:0,rowData:row(hs)}]});
+      out=await sheetsReq('', 'POST', {properties:{title}, sheets:[sheet('Base',BASE_HEADERS), sheet('Maestro',MAESTRO_HEADERS)]});
+    }
     WZ.d.url=out.spreadsheetUrl||`https://docs.google.com/spreadsheets/d/${out.spreadsheetId}/edit`; WZ.createdSheetId=out.spreadsheetId; WZ.sheetMode='new';
-    toast('✓ Libro creado con las hojas Base y Maestro','success');
-    WZ.busy=''; wzSaveDraft(); await wzCheckSheet(true);
-  }catch(e){ WZ.busy=''; toast('No pude crear el libro: '+e.message,'error'); wzRender(); }
+    toast(full?'✓ Libro creado con todas las hojas del Archivo Maestro':'✓ Libro creado con las hojas Base y Maestro (no pude leer la plantilla del Archivo Maestro)', full?'success':'');
+    WZ.busy=''; WZ.sheetStep=''; wzSaveDraft(); await wzCheckSheet(true);
+  }catch(e){ WZ.busy=''; WZ.sheetStep=''; toast('No pude crear el libro: '+e.message,'error'); wzRender(); }
 }
 async function wzCheckSheet(quiet){
   const sid=extractSheetId(WZ.d.url); if(!sid){ WZ.sheet={err:'Ese enlace no parece de Google Sheets'}; wzRender(); return; }
@@ -75,9 +90,9 @@ async function wzCheckSheet(quiet){
       const v=(await sheetsReq(`/${sid}/values/${encodeURIComponent('Base!A1:ZZ')}`)).values||[];
       r.headers=(v[0]||[]).map(h=>String(h||'').trim());
       const has=h=>r.headers.some(x=>normH(x)===normH(h));
-      r.missingReq=['Código'].filter(h=>!has(h)); if(!has('Curso')&&!has('Nombre')) r.missingReq.push('Curso');
+      r.missingReq=['Código'].filter(h=>!has(h)); if(!has('Curso')&&!has('Nombre')) r.missingReq.push('Nombre');
       const ci=r.headers.findIndex(h=>normH(h)==='codigo'); r.courses=ci<0?0:v.slice(1).filter(x=>String(x[ci]||'').trim()).length;
-      r.missingRec=BASE_HEADERS.filter(h=>!r.missingReq.includes(h)&&h!=='Curso'&&!has(h)&&!(h==='Periodo'&&(has('Cuatrimestre')||has('Ubicación')))&&!(h==='Horas Docencia'&&(has('Horas Clase')||has('Lectivas'))));
+      r.missingRec=BASE_HEADERS.filter(h=>!r.missingReq.includes(h)&&h!=='Nombre'&&!has(h)&&!(h==='Cuatrimestre'&&(has('Periodo')||has('Ubicación')))&&!(h==='Horas Clase'&&(has('Horas Docencia')||has('Lectivas'))));
       if(!WZ.d.career2.trim()) r.missingRec=r.missingRec.filter(h=>h!=='Carrera');
     }
     WZ.sheet=r;
@@ -207,10 +222,10 @@ function wzStepBody(k){
     const m=WZ.sheetMode;
     return `<h3>El libro de Google Sheets</h3><p class="wz-lead">Ahí viven los cursos. La hoja <b>Base</b> trae la malla (un curso por fila) y la hoja <b>Maestro</b> guarda cada programa.</p>
       <div class="wz-choices">
-        <button class="wz-choice ${m==='new'?'on':''}" onclick="WZ.sheetMode='new';wzRender()"><b>Crear un libro nuevo</b><span>Lo creo con las dos hojas y sus columnas.</span></button>
+        <button class="wz-choice ${m==='new'?'on':''}" onclick="WZ.sheetMode='new';wzRender()"><b>Crear un libro nuevo</b><span>Lo creo con todas las hojas del Archivo Maestro, con sus fórmulas y en blanco.</span></button>
         <button class="wz-choice ${m==='link'?'on':''}" onclick="WZ.sheetMode='link';wzRender()"><b>Ya tengo uno</b><span>Pegás el enlace y reviso que esté completo.</span></button>
       </div>
-      ${m==='new'?(WZ.createdSheetId?`<div class="wz-note">Libro creado. <a href="${escHtml(d.url)}" target="_blank" rel="noopener">Abrilo</a> y pegá la malla en la hoja Base.</div>`:`<button class="btn btn-primary btn-sm" ${B?'disabled':''} onclick="wzCreateSheet()">${B==='sheet'?'Creando…':'Crear el libro'}</button>`):''}
+      ${m==='new'?(WZ.createdSheetId?`<div class="wz-note">Libro creado. <a href="${escHtml(d.url)}" target="_blank" rel="noopener">Abrilo</a> y pegá la malla en la hoja Base.</div>`:`<button class="btn btn-primary btn-sm" ${B?'disabled':''} onclick="wzCreateSheet()">${B==='sheet'?escHtml(WZ.sheetStep||'Creando…'):'Crear el libro'}</button>`):''}
       ${m==='link'?`<div class="fg"><label for="wz-url">Enlace del libro</label><div class="wz-row" style="margin:0"><input type="text" id="wz-url" value="${escHtml(d.url)}" placeholder="https://docs.google.com/spreadsheets/d/…" oninput="wzSet('url',this.value)" onchange="wzCheckSheet(true)" style="flex:1"><button class="btn btn-ghost btn-sm" onclick="wzCheckSheet()">Revisar</button></div></div>`:''}
       ${m?wzSheetSummary():''}`;
   }
